@@ -1,70 +1,94 @@
 use bevy::{prelude::*, window::WindowResolution};
-use bevy::sprite_render::{Wireframe2dConfig, Wireframe2dPlugin};
 
 const WIDTH: f32 = 800.0;
 const HEIGHT: f32 = 600.0;
 const GRID_SIZE: f32 = 40.0;
+enum Direction {
+    UP, RIGHT, DOWN, LEFT
+}
 
-struct Segment {
-    is_head: bool,
+#[derive(Component)]
+
+struct SegmentData {
     x: f32,
     y: f32,
 }
 
+
 #[derive(Resource)]
 struct Snake {
-    segments: Vec<Segment>,
+    segments: Vec<Entity>,
+    direction: Direction
 }
 
+#[derive(Resource)]
+struct MoveTimer(Timer);
 
-fn init(mut commands: Commands, mut snake: ResMut<Snake>) {
-    commands.spawn(Camera2d);
-    snake.segments.push(Segment {
-        is_head: true,
-        x: 5.0,
-        y: 5.0,
-    });
-    snake.segments.push(Segment {
-        is_head: false,
-        x: 4.0,
-        y: 5.0,
-    });
-    snake.segments.push(Segment {
-        is_head: false,
-        x: 3.0,
-        y: 5.0,
-    });
-}
-
-fn render_snake(
-    mut commands: Commands,
+fn init(
+    mut commands: Commands, 
+    mut snake: ResMut<Snake>,
     mut meshes: ResMut<Assets<Mesh>>, 
     mut materials: ResMut<Assets<ColorMaterial>>,
-    snake: Res<Snake>) {
-    for segment in &snake.segments {
-        let color: Color = {
-            if segment.is_head {Color::linear_rgb(1.0, 0.0, 0.0)}
-            else { Color::linear_rgb(0.0, 1.0, 0.0)}
-        };
-        
-        println!("snake segment grid pos {} {}", segment.x, segment.y);
+) {
+    commands.spawn(Camera2d);
 
-        commands.spawn((
-            Mesh2d(meshes.add(Rectangle::new(GRID_SIZE as f32, GRID_SIZE as f32))),
+    let initial_segment_data = [
+        (true, 5.0, 5.0),
+        (false, 4.0, 5.0),
+        (false, 3.0, 5.0)
+    ];
+
+    for (is_head, x, y) in initial_segment_data {
+        let color: Color = if is_head {
+            Color::linear_rgb(1.0, 0.0, 0.0)
+        } else {
+            Color::linear_rgb(0.0, 1.0, 0.0)
+        };
+
+        let entity = commands.spawn((Mesh2d(meshes.add(Rectangle::new(GRID_SIZE, GRID_SIZE))),
             MeshMaterial2d(materials.add(color)),
             Transform::from_xyz(
-                (segment.x * GRID_SIZE) - WIDTH / 2.0,
-                (segment.y * GRID_SIZE) - HEIGHT / 2.0,
+                (x * GRID_SIZE) - WIDTH / 2.0,
+                (y * GRID_SIZE) - HEIGHT / 2.0,
                 0.0,
             ),
-        ));
+            SegmentData {x, y },)).id();
+        snake.segments.push(entity);
     }
 }
 
-/* fn move_segments(mut snake: ResMut<Snake>) {
-    println!("snake size {}", snake.segments.len())
+fn move_snake(
+    snake: Res<Snake>,
+    timer: Res<Time>,
+    mut move_timer: ResMut<MoveTimer>,
+    mut query: Query<(&mut SegmentData, &mut Transform)>
+) {
+    if move_timer.0.tick(timer.delta()).just_finished() {
+        for i in (1..snake.segments.len()).rev() {
+            let leading_segment_position = {
+                let leading_segment = query.get(snake.segments[i-1]).unwrap();
+                Vec2::new(leading_segment.0.x, leading_segment.0.y)
+            };
+            let mut segment  = query.get_mut(snake.segments[i]).unwrap();
+            
+            segment.0.x = leading_segment_position.x;
+            segment.0.y = leading_segment_position.y;
+            segment.1.translation = Vec3::new((segment.0.x * GRID_SIZE) - WIDTH / 2.0, (segment.0.y * GRID_SIZE) - HEIGHT / 2.0, 0.0);
+        }
+        
+        // unsafe unwrap, but if somethings goes wrong here, there is something wrong in the entire flow
+        let mut head = query.get_mut(snake.segments[0]). unwrap();
+
+        match snake.direction {
+            Direction::UP => head.0.y += 1.0,
+            Direction::LEFT => head.0.x -= 1.0,
+            Direction::DOWN => head.0.y -= 1.0,
+            Direction::RIGHT => head.0.x += 1.0
+        };
+        head.1.translation = Vec3::new((head.0.x * GRID_SIZE) - WIDTH / 2.0, (head.0.y * GRID_SIZE) - HEIGHT / 2.0, 0.0);
+    }
 }
- */
+
 
  fn main() {
 
@@ -77,7 +101,9 @@ fn render_snake(
             }),
             ..default()
         }))
-        .insert_resource(Snake{segments: Vec::new()})
-        .add_systems(Startup, (init, render_snake).chain())
+        .insert_resource(Snake{segments: Vec::new(), direction: Direction::RIGHT})
+        .insert_resource(MoveTimer(Timer::from_seconds(0.5, TimerMode::Repeating)))
+        .add_systems(Startup, init)
+        .add_systems(Update, move_snake)
         .run();
 }
